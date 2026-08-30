@@ -2,15 +2,26 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field
 
 from agents.repository.agent import RepositoryAgentError
 from backend.analysis.service import analyse
 from backend.config.settings import settings
+from backend.remediation.approval import get_gate
+from backend.remediation.executor import ExecutionStatus
+from backend.remediation.service import (
+    RemediationError,
+    approve_remediation,
+    execute_remediation,
+    reject_remediation,
+    submit_finding,
+    verify_remediation,
+)
 from core.models.agent_action import AgentAction
+from core.models.security_finding import FindingSeverity, SecurityFinding
 from guard.decisions.guard import evaluate
 
 app = FastAPI(
@@ -205,3 +216,182 @@ def analyze(request: AnalyzeRequest) -> AnalyzeResponse:
         proposed_actions=actions_out,
         governance_decisions=decisions_out,
     )
+
+
+# ─── /remediation schemas ─────────────────────────────────────────────────────
+
+# In-memory store keyed by approval_id.
+# In production this would be a proper session/DB; for M3 a simple dict suffices.
+_pending_contexts: Dict[str, Any] = {}
+
+
+class RemediationFindingRequest(BaseModel):
+    """Submit a SecurityFinding to start the remediation workflow."""
+
+    finding_id: str
+    rule: str
+    severity: str
+    file: str
+    line: int
+    description: str
+    evidence: str
+    recommendation: str
+
+
+class RemediationRequest(BaseModel):
+    """
+    POST /remediation body.
+
+    operation choices:
+        "submit"   — submit a finding, get an approval_id back
+        "approve"  — approve a pending remediation
+        "reject"   — reject a pending remediation
+        "execute"  — execute an approved remediation
+        "verify"   — verify a completed remediation
+    """
+
+    operation: str
+    workspace: str
+    finding: Optional[RemediationFindingRequest] = None
+    approval_id: Optional[str] = None
+
+
+class RemediationResponse(BaseModel):
+    """Response from POST /remediation."""
+
+    operation: str
+    approval_id: Optional[str] = None
+    governance_decision: Optional[str] = None
+    approval_state: Optional[str] = None
+    execution_status: Optional[str] = None
+    execution_message: Optional[str] = None
+    verification_status: Optional[str] = None
+    verification_details: Optional[List[str]] = None
+    message: str
+
+
+# ─── /remediation endpoint ────────────────────────────────────────────────────
+
+
+@app.post("/remediation", response_model=RemediationResponse, summary="Governed remediation lifecycle")
+def remediation(request: RemediationRequest) -> RemediationResponse:
+    """
+    Single endpoint for the complete M3 governed remediation lifecycle.
+
+    Operations:
+        submit  → finding → proposal → AgentAction → BOB Guard → PENDING
+        approve → transition PENDING → APPROVED
+        reject  → transition PENDING → REJECTED
+        execute → apply patch (only if REVIEW+APPROVED or ALLOW)
+        verify  → run tests + re-scan → VERIFIED / FAILED
+    """
+    gate = get_gate()
+    op = request.operation.lower()
+
+    # ── submit ──────────────────────────────────────────────────────────────
+    if op == "submit":
+        if request.finding is None:
+            raise HTTPException(status_code=422, detail="'finding' is required for operation='submit'")
+
+        fin_req = request.finding
+        try:
+            severity = FindingSeverity(fin_req.severity)
+        except ValueError:
+            raise HTTPException(status_code=422, detail=f"Unknown severity: {fin_req.severity!r}")
+
+        finding = SecurityFinding(
+            id=fin_req.finding_id,
+            rule=fin_req.rule,
+            severity=severity,
+            file=fin_req.file,
+            line=fin_req.line,
+            description=fin_req.description,
+            evidence=fin_req.evidence,
+            recommendation=fin_req.recommendation,
+        )
+
+        try:
+            ctx = submit_finding(finding, gate=gate)
+        except RemediationError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        _pending_contexts[ctx.approval_id] = ctx
+
+        return RemediationResponse(
+            operation="submit",
+            approval_id=ctx.approval_id,
+            governance_decision=ctx.governance.decision.value,
+            approval_state=gate.get_state(ctx.approval_id).value,
+            message=f"Finding submitted. Governance decision: {ctx.governance.decision.value}.",
+        )
+
+    # ── approve ──────────────────────────────────────────────────────────────
+    if op == "approve":
+        if not request.approval_id:
+            raise HTTPException(status_code=422, detail="'approval_id' is required for operation='approve'")
+        try:
+            approve_remediation(request.approval_id, gate=gate)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return RemediationResponse(
+            operation="approve",
+            approval_id=request.approval_id,
+            approval_state=gate.get_state(request.approval_id).value,
+            message="Remediation approved.",
+        )
+
+    # ── reject ───────────────────────────────────────────────────────────────
+    if op == "reject":
+        if not request.approval_id:
+            raise HTTPException(status_code=422, detail="'approval_id' is required for operation='reject'")
+        try:
+            reject_remediation(request.approval_id, gate=gate)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return RemediationResponse(
+            operation="reject",
+            approval_id=request.approval_id,
+            approval_state=gate.get_state(request.approval_id).value,
+            message="Remediation rejected.",
+        )
+
+    # ── execute ──────────────────────────────────────────────────────────────
+    if op == "execute":
+        if not request.approval_id:
+            raise HTTPException(status_code=422, detail="'approval_id' is required for operation='execute'")
+        ctx = _pending_contexts.get(request.approval_id)
+        if ctx is None:
+            raise HTTPException(status_code=404, detail=f"No context found for approval_id={request.approval_id!r}")
+
+        try:
+            exec_result = execute_remediation(ctx, request.workspace, gate=gate)
+        except RemediationError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+        return RemediationResponse(
+            operation="execute",
+            approval_id=request.approval_id,
+            execution_status=exec_result.status.value,
+            execution_message=exec_result.message,
+            message=f"Execution completed: {exec_result.status.value}.",
+        )
+
+    # ── verify ───────────────────────────────────────────────────────────────
+    if op == "verify":
+        if not request.approval_id:
+            raise HTTPException(status_code=422, detail="'approval_id' is required for operation='verify'")
+        ctx = _pending_contexts.get(request.approval_id)
+        if ctx is None:
+            raise HTTPException(status_code=404, detail=f"No context found for approval_id={request.approval_id!r}")
+
+        vr = verify_remediation(ctx.finding, request.workspace, run_tests=False)
+
+        return RemediationResponse(
+            operation="verify",
+            approval_id=request.approval_id,
+            verification_status=vr.status.value,
+            verification_details=vr.details,
+            message=f"Verification: {vr.status.value}.",
+        )
+
+    raise HTTPException(status_code=422, detail=f"Unknown operation: {op!r}")
