@@ -1,30 +1,30 @@
 # BobGuard
 
-> **Governance boundary for AI agents: ALLOW / REVIEW / BLOCK.**
+> **AI-assisted secure code maintenance with governed remediation.**
 
-BobGuard is a security-focused control layer for AI agents that can inspect repositories and propose code remediation. It separates **AI recommendations from execution authority**: the agent proposes, BobGuard evaluates, humans approve when policy requires it, and a bounded executor performs only permitted remediation.
+BobGuard is a security-focused developer workflow for finding, understanding, remediating, and verifying security issues in software repositories. It uses an agent-driven workflow to reduce manual security maintenance while keeping **execution authority deterministic and governed**.
 
-## Why BobGuard?
+The core idea is simple: **the AI can analyze and propose; BobGuard decides what may happen.**
 
-AI coding agents can make useful security fixes, but giving an agent unrestricted write or execution access creates a second problem: **who governs the agent itself?**
+## The Developer Workflow
 
-BobGuard is designed around that missing boundary.
+Security remediation is often fragmented across scanners, code review, manual investigation, patching, testing, and re-scanning. BobGuard brings those steps into one governed workflow:
 
 ```text
-AI Agent
-   ↓
-Security Finding
-   ↓
-Remediation Proposal
-   ↓
-BOB Guard
-   ↓
+Find
+  ↓
+Understand
+  ↓
+Propose remediation
+  ↓
+BOB Governance
+  ↓
 ALLOW / REVIEW / BLOCK
-   ↓
-Human Approval (when required)
-   ↓
-Bounded Execution
-   ↓
+  ↓
+Human approval when required
+  ↓
+Bounded execution
+  ↓
 Verification
 ```
 
@@ -34,7 +34,7 @@ Verification
 >
 > Human approval can never override a governance BLOCK.
 
-Governance remains authoritative even when a human attempts to approve a blocked action.
+This makes BobGuard more than an automated fixer: it is a **governance boundary around agentic software maintenance**.
 
 ---
 
@@ -46,19 +46,20 @@ Governance remains authoritative even when a human attempts to approve a blocked
 | M2 — Security Analysis | ✅ Complete | Repository inspection and security findings |
 | M3 — Governed Remediation | ✅ Complete | Approval-gated, bounded remediation + verification |
 | M4 — Governance Control Plane | ✅ Complete | Operator dashboard + lifecycle/state APIs |
-| IBM watsonx.ai integration | 🔜 Next | AI-assisted analysis/explanation |
-| IBM Cloud deployment | 🔜 Next | Cloud-hosted BobGuard runtime |
+| Bob 2.0 workflow integration | 🔜 Next | Demonstrate Agent mode, orchestration, parallel work and workflow automation |
+| IBM watsonx.ai integration | 🔜 Next | AI-assisted security reasoning and explanations |
+| IBM Cloud deployment | 🔜 Future | Cloud-hosted BobGuard runtime |
 | Production hardening | 🔜 Future | Persistent audit, identity, isolation and broader remediation strategies |
 
 ### Test baseline
 
 **208 tests passing, 0 failures.**
 
-The current M4 implementation adds 26 tests on top of the 182-test M3 baseline.
+The M4 implementation adds 26 tests on top of the 182-test M3 baseline.
 
 ---
 
-## What exists today
+## What Exists Today
 
 ### 1. Governance Foundation
 
@@ -76,7 +77,7 @@ Unknown actions fail closed and are blocked by default.
 
 ### 2. Security Analysis
 
-The repository/security pipeline currently detects:
+The current security pipeline detects:
 
 - `hardcoded_secret` — CRITICAL
 - `dangerous_exec` — HIGH
@@ -87,7 +88,7 @@ Security evidence is redacted and the analysis agent is read-only.
 
 ### 3. Governed Remediation
 
-M3 connects security findings to a controlled remediation lifecycle:
+M3 connects findings to a controlled remediation lifecycle:
 
 ```text
 Finding
@@ -105,7 +106,7 @@ PatchExecutor
 Verification
 ```
 
-The current executor deliberately supports only one deterministic strategy:
+The current executor deliberately supports one deterministic strategy:
 
 ```text
 hardcoded secret
@@ -119,7 +120,7 @@ It does **not** execute arbitrary shell commands or repository code.
 
 M4 adds an operator-facing dashboard at `/ui` and state APIs for:
 
-- aggregate governance statistics
+- governance statistics
 - remediation lifecycle state
 - approval state
 - execution state
@@ -127,9 +128,96 @@ M4 adds an operator-facing dashboard at `/ui` and state APIs for:
 - governance decisions
 - the `BLOCK + APPROVED = BLOCK` invariant
 
-The UI reads governance decisions from the backend; it does not implement its own governance rules.
+The UI reads governance decisions from the backend; governance logic is not duplicated in the frontend.
 
-> **Current demo note:** the dashboard is a live state view. A fresh server starts with empty in-memory remediation state until an analysis/remediation flow is submitted. The next integration milestone will make the judge-facing demo flow one-click and end-to-end.
+> **Current local state:** the dashboard and APIs are operational, but the application currently starts with empty in-memory remediation state. A finding/remediation workflow must be submitted before the dashboard contains live lifecycle data. Making this a one-click, end-to-end judge demo is part of the next workflow-integration milestone.
+
+---
+
+## Current Proof Chain
+
+The implemented M3/M4 path can be represented as:
+
+```text
+vulnerable repository
+      ↓
+Security Analysis
+      ↓
+hardcoded_secret (SF-001)
+      ↓
+RemediationAgent.propose()
+      ↓
+RemediationProposal
+      ↓
+proposal_to_action()
+      ↓
+AgentAction: apply_patch
+      ↓
+BOB Guard
+      ↓
+REVIEW
+      ↓
+ApprovalGate: PENDING
+      ↓
+execution blocked
+      ↓
+Human approval
+      ↓
+PatchExecutor
+      ↓
+bounded patch
+      ↓
+Verification
+      ↓
+VERIFIED
+```
+
+The important boundary is that approval is **downstream of governance**, not a replacement for it.
+
+---
+
+## Developer Workflow Impact
+
+The project is being developed around a measurable improvement to secure code maintenance.
+
+### Manual workflow
+
+```text
+Developer
+  → inspect scanner output
+  → locate affected code
+  → understand vulnerability
+  → design patch
+  → review safety
+  → apply patch
+  → run tests
+  → re-scan
+  → confirm remediation
+```
+
+### BobGuard workflow
+
+```text
+Agent / Bob
+  → repository understanding
+  → security analysis
+  → remediation proposal
+  → BOB governance
+  → approval when required
+  → bounded remediation
+  → automated verification
+```
+
+The next milestone will benchmark this workflow using the real sample project rather than relying on invented productivity numbers.
+
+Target impact measurements include:
+
+- time from repository scan to actionable finding
+- time from finding to remediation proposal
+- number of manual workflow steps
+- rejected/unsafe remediation attempts
+- verification and rework time
+- end-to-end remediation time
 
 ---
 
@@ -159,8 +247,6 @@ The UI reads governance decisions from the backend; it does not implement its ow
 
 BobGuard is intentionally conservative.
 
-### Governance
-
 | Decision | Meaning |
 |---|---|
 | **ALLOW** | Action can proceed without additional approval |
@@ -187,20 +273,46 @@ See [`SECURITY.MD`](SECURITY.MD) for the repository security policy.
 
 ---
 
+## IBM Bob 2.0 Workflow Direction
+
+The next milestone is to demonstrate Bob 2.0 as a **workflow orchestrator**, not merely as a coding assistant.
+
+The intended prototype will use Bob's capabilities to coordinate multiple steps of the developer workflow:
+
+```text
+Bob Agent Mode
+      │
+      ├── Repository understanding
+      ├── Security analysis
+      ├── Parallel investigation
+      ├── Remediation planning
+      └── Verification
+             │
+             ▼
+        BobGuard
+             │
+      ALLOW / REVIEW / BLOCK
+             │
+             ▼
+      Controlled execution
+```
+
+The implementation will use only capabilities that are actually demonstrated in the final prototype. No future capability is presented as completed functionality.
+
+---
+
 ## IBM Technology Roadmap
 
-BobGuard is being prepared as an IBM-native AI governance demonstration.
+### IBM watsonx.ai — Planned
 
-### Next: IBM watsonx.ai
+watsonx.ai is planned for AI-assisted security reasoning and explanations, such as:
 
-The planned integration will use watsonx.ai for **AI-assisted security reasoning and explanations**, for example:
+- explaining why a finding is risky
+- explaining governance decisions
+- assisting remediation reasoning
+- producing operator-facing security context
 
-- explain why a finding is risky
-- explain why an action received ALLOW / REVIEW / BLOCK
-- recommend a bounded remediation strategy
-- provide operator-facing reasoning
-
-The architecture will deliberately keep the authority boundary deterministic:
+The authority boundary remains deterministic:
 
 ```text
 watsonx.ai
@@ -214,60 +326,45 @@ Authoritative Decision
 
 **watsonx.ai will recommend; BobGuard will govern.**
 
-### Next: IBM Cloud
+### IBM Cloud — Planned
 
 The planned cloud deployment will move the BobGuard API/control plane from local development to IBM Cloud and provide an IBM-hosted runtime for the governed workflow.
 
-Secrets and credentials will remain outside source control and will be supplied through environment/secret-management mechanisms.
+Secrets and credentials will remain outside source control and be supplied through appropriate environment/secret-management mechanisms.
 
-### Future IBM integration
-
-The final architecture is intended to demonstrate:
-
-```text
-IBM Cloud
-   │
-   ├── BobGuard Control Plane
-   │       │
-   │       ├── Security Analysis
-   │       ├── BOB Governance
-   │       ├── Approval Gate
-   │       ├── Bounded Remediation
-   │       └── Verification
-   │
-   └── watsonx.ai
-           └── AI reasoning / explanation
-```
-
-IBM integrations are marked as **planned** until they are actually implemented and tested.
+IBM integrations are marked as planned until they are actually implemented and tested.
 
 ---
 
-## Demo Vision
+## Final Demo Vision
 
-The final judge-facing flow will be:
+The final judge-facing workflow should demonstrate a complete developer-maintenance loop:
 
 ```text
-1. Run security analysis
+1. Start with a real/sample vulnerable repository
         ↓
-2. Detect hardcoded secret
+2. Bob understands the repository
         ↓
-3. Generate remediation proposal
+3. Security issue is detected
         ↓
-4. BOB Guard → REVIEW
+4. AI proposes a remediation
         ↓
-5. Execution attempt while PENDING → BLOCKED
+5. BOB Guard evaluates the action
         ↓
-6. Human APPROVES
+6. REVIEW requires human approval
         ↓
-7. Controlled patch executes
+7. Pending execution is blocked
         ↓
-8. Security re-scan
+8. Human approves
         ↓
-9. VERIFIED
+9. Bounded patch executes
+        ↓
+10. Tests / security re-scan run
+        ↓
+11. Remediation is verified
 ```
 
-Then demonstrate the stronger invariant:
+Then demonstrate the security boundary:
 
 ```text
 BOB Guard → BLOCK
@@ -277,7 +374,7 @@ Human → APPROVED
 Final result → STILL BLOCKED
 ```
 
-This proves that human approval is **not** a governance bypass.
+This proves that increased automation does not mean reduced control.
 
 ---
 
@@ -347,15 +444,24 @@ BobGuard/
 
 ## Roadmap
 
-### M4.5 — IBM AI Integration
+### M4.5 — Bob 2.0 Workflow Proof
+
+- [ ] Agent-mode workflow orchestration
+- [ ] Parallel/subagent investigation where useful
+- [ ] Document understanding where relevant
+- [ ] One-click end-to-end demo flow
+- [ ] Real before/after workflow benchmark
+- [ ] Measured productivity and rework reduction
+
+### M5 — IBM AI Integration
 
 - [ ] watsonx.ai client adapter
-- [ ] IBM Granite model integration where appropriate
+- [ ] IBM Granite integration where appropriate
 - [ ] AI-generated security explanations
 - [ ] AI-assisted remediation reasoning
 - [ ] Preserve deterministic governance authority
 
-### M5 — IBM Cloud Deployment
+### M6 — IBM Cloud Deployment
 
 - [ ] Containerized deployment
 - [ ] IBM Cloud runtime
@@ -363,7 +469,7 @@ BobGuard/
 - [ ] Production API configuration
 - [ ] Hosted Control Plane
 
-### M6 — Production Governance
+### M7 — Production Governance
 
 - [ ] Persistent audit/event store
 - [ ] User identity and role-based approvals
@@ -390,7 +496,7 @@ Constrained tools execute
 Independent verification proves outcome
 ```
 
-The goal is not to make agents less capable. It is to make increasingly capable agents **governable**.
+The goal is not to make agents less capable. It is to make increasingly capable agents **governable and useful inside real developer workflows**.
 
 ---
 
@@ -398,9 +504,11 @@ The goal is not to make agents less capable. It is to make increasingly capable 
 
 **Current release:** M4 — Governance Control Plane
 
-**Current baseline:** 208 tests passing
+**Current baseline:** 208 tests passing, 0 failures
 
-**Next engineering priority:** operational end-to-end demo → watsonx.ai integration → IBM Cloud deployment → final hackathon hardening.
+**Current local state:** API and dashboard operational; fresh instances begin with empty in-memory workflow state until a finding/remediation is submitted.
+
+**Next engineering priority:** Bob 2.0 workflow proof → measurable developer-workflow impact → watsonx.ai integration → IBM Cloud deployment → final hackathon hardening.
 
 ---
 
