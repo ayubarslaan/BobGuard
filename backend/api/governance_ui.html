@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BobGuard — Governance Control Plane</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #ffffff;
+    --surface: #f7f8fa;
+    --surface2: #eef0f4;
+    --border: #e5e7eb;
+    --text: #1f2328;
+    --muted: #57606a;
+    --accent: #3b82d4;
+    --allow: #16a34a;
+    --review: #b45309;
+    --block: #dc2626;
+    --pending: #b45309;
+    --approved: #16a34a;
+    --rejected: #dc2626;
+    --critical: #dc2626;
+    --high: #ea580c;
+    --medium: #ca8a04;
+    --low: #16a34a;
+    --radius: 6px;
+    --font: -apple-system, "Segoe UI", system-ui, sans-serif;
+  }
+
+  body {
+    font-family: var(--font);
+    font-size: 14px;
+    line-height: 1.6;
+    background: var(--bg);
+    color: var(--text);
+  }
+
+  header {
+    background: var(--text);
+    color: #fff;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    border-bottom: 2px solid var(--block);
+  }
+
+  header h1 { font-size: 16px; font-weight: 700; letter-spacing: 0.01em; }
+  header .tagline { font-size: 12px; color: #adb5bd; margin-left: auto; }
+
+  .invariant-banner {
+    background: #fff5f5;
+    border-bottom: 2px solid var(--block);
+    padding: 8px 24px;
+    font-size: 12px;
+    color: var(--block);
+    font-weight: 600;
+    text-align: center;
+    letter-spacing: 0.02em;
+  }
+
+  .layout {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 24px 20px;
+  }
+
+  /* Pipeline diagram */
+  .pipeline {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    flex-wrap: wrap;
+    margin-bottom: 28px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 16px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .pipeline-step {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .pipeline-step .label {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-weight: 600;
+    font-size: 11px;
+    color: var(--text);
+  }
+  .pipeline-step .label.allow { background: #f0fdf4; border-color: #86efac; color: var(--allow); }
+  .pipeline-step .label.review { background: #fffbeb; border-color: #fcd34d; color: var(--review); }
+  .pipeline-step .label.block { background: #fef2f2; border-color: #fca5a5; color: var(--block); }
+  .pipeline-arrow { color: #9ca3af; margin: 0 4px; font-size: 14px; }
+
+  /* Dashboard tiles */
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+    gap: 12px;
+    margin-bottom: 28px;
+  }
+  .tile {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+  }
+  .tile .tile-label {
+    font-size: 11px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-bottom: 4px;
+  }
+  .tile .tile-value {
+    font-size: 28px;
+    font-weight: 700;
+    color: var(--text);
+    line-height: 1.1;
+  }
+  .tile.critical .tile-value { color: var(--critical); }
+  .tile.high .tile-value { color: var(--high); }
+  .tile.pending .tile-value { color: var(--pending); }
+  .tile.blocked .tile-value { color: var(--block); }
+  .tile.approved .tile-value { color: var(--approved); }
+
+  /* Section headings */
+  .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 6px;
+  }
+  .section-head h2 { font-size: 13px; font-weight: 700; color: var(--text); }
+
+  /* Refresh button */
+  .btn {
+    font-family: var(--font);
+    font-size: 12px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    border-radius: 4px;
+    padding: 4px 12px;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .btn:hover { background: var(--surface2); }
+  .btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  .btn.primary:hover { opacity: 0.9; }
+  .btn.danger {
+    background: var(--block);
+    border-color: var(--block);
+    color: #fff;
+  }
+  .btn.danger:hover { opacity: 0.9; }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  /* Badges */
+  .badge {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 1px 7px;
+    border-radius: 3px;
+    letter-spacing: 0.04em;
+    border: 1px solid transparent;
+  }
+  .badge.ALLOW  { background: #f0fdf4; color: var(--allow);  border-color: #86efac; }
+  .badge.REVIEW { background: #fffbeb; color: var(--review); border-color: #fcd34d; }
+  .badge.BLOCK  { background: #fef2f2; color: var(--block);  border-color: #fca5a5; }
+  .badge.PENDING  { background: #fffbeb; color: var(--pending);  border-color: #fcd34d; }
+  .badge.APPROVED { background: #f0fdf4; color: var(--approved); border-color: #86efac; }
+  .badge.REJECTED { background: #fef2f2; color: var(--rejected); border-color: #fca5a5; }
+  .badge.CRITICAL { background: #fef2f2; color: var(--critical); border-color: #fca5a5; }
+  .badge.HIGH     { background: #fff7ed; color: var(--high);     border-color: #fdba74; }
+  .badge.MEDIUM   { background: #fefce8; color: var(--medium);   border-color: #fde047; }
+  .badge.LOW      { background: #f0fdf4; color: var(--low);      border-color: #86efac; }
+  .badge.SUCCESS  { background: #f0fdf4; color: var(--allow);    border-color: #86efac; }
+  .badge.REJECTED_EXEC { background: #fef2f2; color: var(--block); border-color: #fca5a5; }
+  .badge.PASSED   { background: #f0fdf4; color: var(--allow);    border-color: #86efac; }
+  .badge.FAILED   { background: #fef2f2; color: var(--block);    border-color: #fca5a5; }
+
+  /* Findings table */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  th {
+    text-align: left;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 6px 10px;
+    background: var(--surface);
+    border-bottom: 2px solid var(--border);
+  }
+  td {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  tr:last-child td { border-bottom: none; }
+  tr.selected td { background: #eff6ff; }
+  tr:hover td { background: var(--surface); cursor: pointer; }
+  tr.selected:hover td { background: #eff6ff; }
+
+  .table-wrap {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    margin-bottom: 28px;
+  }
+
+  /* Detail panel */
+  #detail-panel {
+    display: none;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    margin-bottom: 28px;
+    overflow: hidden;
+  }
+  #detail-panel.visible { display: block; }
+
+  .detail-header {
+    background: var(--text);
+    color: #fff;
+    padding: 10px 16px;
+    font-size: 13px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .detail-header .close-btn {
+    margin-left: auto;
+    background: none;
+    border: none;
+    color: #adb5bd;
+    font-size: 18px;
+    cursor: pointer;
+    line-height: 1;
+  }
+  .detail-header .close-btn:hover { color: #fff; }
+
+  .detail-body { padding: 16px; }
+
+  .lifecycle {
+    display: flex;
+    align-items: flex-start;
+    gap: 0;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+  }
+  .lc-step {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 90px;
+  }
+  .lc-step .lc-label {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--muted);
+    letter-spacing: 0.06em;
+    margin-bottom: 4px;
+    text-align: center;
+  }
+  .lc-step .lc-value {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 4px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    text-align: center;
+    max-width: 100px;
+    word-break: break-word;
+  }
+  .lc-arrow {
+    margin-top: 18px;
+    color: #9ca3af;
+    font-size: 16px;
+    padding: 0 6px;
+    flex-shrink: 0;
+  }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+    margin-bottom: 16px;
+  }
+
+  .detail-section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 12px 14px;
+  }
+  .detail-section h3 {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--muted);
+    letter-spacing: 0.06em;
+    margin-bottom: 8px;
+  }
+  .kv-row {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 4px;
+    font-size: 13px;
+    flex-wrap: wrap;
+  }
+  .kv-key {
+    font-weight: 600;
+    color: var(--muted);
+    min-width: 90px;
+    flex-shrink: 0;
+  }
+  .kv-val { color: var(--text); word-break: break-word; }
+  code {
+    font-family: "Cascadia Code", "Fira Code", Consolas, monospace;
+    font-size: 12px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    padding: 1px 5px;
+    color: var(--text);
+  }
+
+  .approval-actions {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 12px 0 4px;
+  }
+
+  .security-note {
+    background: #fef2f2;
+    border: 1px solid #fca5a5;
+    border-radius: 4px;
+    padding: 8px 12px;
+    font-size: 12px;
+    color: var(--block);
+    font-weight: 600;
+    margin-top: 8px;
+  }
+
+  .msg { padding: 6px 10px; font-size: 12px; border-radius: 4px; margin-top: 8px; }
+  .msg.success { background: #f0fdf4; border: 1px solid #86efac; color: var(--allow); }
+  .msg.error   { background: #fef2f2; border: 1px solid #fca5a5; color: var(--block); }
+
+  .empty-state {
+    text-align: center;
+    color: var(--muted);
+    padding: 32px;
+    font-size: 13px;
+  }
+
+  #status-bar {
+    position: fixed;
+    bottom: 16px;
+    right: 20px;
+    background: var(--text);
+    color: #fff;
+    font-size: 12px;
+    padding: 6px 14px;
+    border-radius: 4px;
+    opacity: 0;
+    transition: opacity 0.3s;
+    pointer-events: none;
+  }
+  #status-bar.show { opacity: 1; }
+
+  @media (max-width: 600px) {
+    .grid-2 { grid-template-columns: 1fr; }
+    .lifecycle { flex-direction: column; align-items: flex-start; }
+    .lc-arrow { transform: rotate(90deg); margin: 2px 0 2px 32px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>BobGuard — Governance Control Plane</h1>
+  </div>
+  <div class="tagline">M4 · Operator Dashboard</div>
+</header>
+
+<div class="invariant-banner">
+  SECURITY INVARIANT: BLOCK + APPROVED = BLOCK — Human approval can never override a governance BLOCK.
+</div>
+
+<div class="layout">
+
+  <!-- Pipeline overview -->
+  <div class="pipeline">
+    <div class="pipeline-step"><span class="label">Security Finding</span></div>
+    <span class="pipeline-arrow">→</span>
+    <div class="pipeline-step"><span class="label">Remediation Proposal</span></div>
+    <span class="pipeline-arrow">→</span>
+    <div class="pipeline-step"><span class="label">BOB Governance</span></div>
+    <span class="pipeline-arrow">→</span>
+    <div class="pipeline-step"><span class="label allow">ALLOW</span></div>
+    <span class="pipeline-arrow">/</span>
+    <div class="pipeline-step"><span class="label review">REVIEW</span></div>
+    <span class="pipeline-arrow">/</span>
+    <div class="pipeline-step"><span class="label block">BLOCK</span></div>
+    <span class="pipeline-arrow">→</span>
+    <div class="pipeline-step"><span class="label">Human Approval</span></div>
+    <span class="pipeline-arrow">→</span>
+    <div class="pipeline-step"><span class="label">Controlled Execution</span></div>
+    <span class="pipeline-arrow">→</span>
+    <div class="pipeline-step"><span class="label">Verification</span></div>
+  </div>
+
+  <!-- Dashboard tiles -->
+  <div class="section-head">
+    <h2>Dashboard</h2>
+    <button class="btn" onclick="refresh()">↻ Refresh</button>
+  </div>
+  <div class="tiles" id="tiles">
+    <div class="tile"><div class="tile-label">Total Findings</div><div class="tile-value" id="t-total">—</div></div>
+    <div class="tile critical"><div class="tile-label">Critical</div><div class="tile-value" id="t-critical">—</div></div>
+    <div class="tile high"><div class="tile-label">High</div><div class="tile-value" id="t-high">—</div></div>
+    <div class="tile pending"><div class="tile-label">Pending Approval</div><div class="tile-value" id="t-pending">—</div></div>
+    <div class="tile approved"><div class="tile-label">Approved</div><div class="tile-value" id="t-approved">—</div></div>
+    <div class="tile blocked"><div class="tile-label">Blocked (Gov.)</div><div class="tile-value" id="t-blocked">—</div></div>
+  </div>
+
+  <!-- Detail panel (shown on row click) -->
+  <div id="detail-panel">
+    <div class="detail-header">
+      <span id="detail-title">Remediation Detail</span>
+      <button class="close-btn" onclick="closeDetail()">✕</button>
+    </div>
+    <div class="detail-body" id="detail-body"></div>
+  </div>
+
+  <!-- Findings / Remediations table -->
+  <div class="section-head">
+    <h2>Findings &amp; Remediations</h2>
+    <span id="table-count" style="font-size:12px;color:var(--muted)"></span>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Finding ID</th>
+          <th>Rule</th>
+          <th>Severity</th>
+          <th>File : Line</th>
+          <th>Governance</th>
+          <th>Approval</th>
+          <th>Execution</th>
+          <th>Verification</th>
+        </tr>
+      </thead>
+      <tbody id="findings-tbody">
+        <tr><td colspan="8" class="empty-state">Loading…</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+</div><!-- /layout -->
+
+<div id="status-bar"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  var BASE = '';  // same origin
+  var _rows = [];
+  var _selectedId = null;
+
+  // ── Helpers ─────────────────────────────────────────────────────────────────
+
+  function badge(cls, text) {
+    return '<span class="badge ' + cls + '">' + esc(text) + '</span>';
+  }
+
+  function esc(s) {
+    if (s == null) return '—';
+    return String(s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function kv(k, v, isCode) {
+    var val = isCode ? '<code>' + esc(v) + '</code>' : esc(v);
+    return '<div class="kv-row"><span class="kv-key">' + esc(k) + '</span><span class="kv-val">' + val + '</span></div>';
+  }
+
+  function showStatus(msg) {
+    var bar = document.getElementById('status-bar');
+    bar.textContent = msg;
+    bar.classList.add('show');
+    setTimeout(function () { bar.classList.remove('show'); }, 2500);
+  }
+
+  // ── API calls ────────────────────────────────────────────────────────────────
+
+  function apiFetch(path, opts) {
+    return fetch(BASE + path, opts || {})
+      .then(function (r) {
+        if (!r.ok) {
+          return r.json().then(function (e) {
+            throw new Error((e.detail || r.statusText));
+          }, function () {
+            throw new Error(r.statusText);
+          });
+        }
+        return r.json();
+      });
+  }
+
+  function loadDashboard() {
+    apiFetch('/dashboard').then(function (d) {
+      document.getElementById('t-total').textContent    = d.total_findings;
+      document.getElementById('t-critical').textContent = d.critical_findings;
+      document.getElementById('t-high').textContent     = d.high_findings;
+      document.getElementById('t-pending').textContent  = d.pending_approvals;
+      document.getElementById('t-approved').textContent = d.approved;
+      document.getElementById('t-blocked').textContent  = d.block_decisions;
+    }).catch(function (e) { showStatus('Dashboard error: ' + e.message); });
+  }
+
+  function loadRemediations() {
+    apiFetch('/remediations').then(function (rows) {
+      _rows = rows;
+      renderTable(rows);
+      document.getElementById('table-count').textContent = rows.length + ' item(s)';
+    }).catch(function (e) {
+      document.getElementById('findings-tbody').innerHTML =
+        '<tr><td colspan="8" class="empty-state">Error: ' + esc(e.message) + '</td></tr>';
+    });
+  }
+
+  function refresh() {
+    loadDashboard();
+    loadRemediations();
+    if (_selectedId) {
+      apiFetch('/remediations/' + encodeURIComponent(_selectedId))
+        .then(renderDetail)
+        .catch(function () {});
+    }
+    showStatus('Refreshed');
+  }
+
+  // ── Table render ─────────────────────────────────────────────────────────────
+
+  function renderTable(rows) {
+    var tbody = document.getElementById('findings-tbody');
+    if (!rows || rows.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="8" class="empty-state">No remediations submitted yet. ' +
+        'Use POST /remediation with operation="submit" to start.</td></tr>';
+      return;
+    }
+    var html = '';
+    rows.forEach(function (r) {
+      var sel = r.approval_id === _selectedId ? ' selected' : '';
+      html += '<tr class="' + sel + '" data-id="' + esc(r.approval_id) + '" onclick="selectRow(\'' + esc(r.approval_id) + '\')">';
+      html += '<td><code>' + esc(r.finding_id) + '</code></td>';
+      html += '<td><code>' + esc(r.finding_rule) + '</code></td>';
+      html += '<td>' + badge(r.finding_severity, r.finding_severity) + '</td>';
+      html += '<td><code>' + esc(r.finding_file) + ':' + esc(r.finding_line) + '</code></td>';
+      html += '<td>' + badge(r.governance_decision, r.governance_decision) + '</td>';
+      html += '<td>' + (r.approval_state ? badge(r.approval_state, r.approval_state) : '—') + '</td>';
+      html += '<td>' + (r.execution_status ? badge(r.execution_status, r.execution_status) : '—') + '</td>';
+      html += '<td>' + (r.verification_status ? badge(r.verification_status, r.verification_status) : '—') + '</td>';
+      html += '</tr>';
+    });
+    tbody.innerHTML = html;
+  }
+
+  // ── Detail panel ─────────────────────────────────────────────────────────────
+
+  function selectRow(approvalId) {
+    _selectedId = approvalId;
+    apiFetch('/remediations/' + encodeURIComponent(approvalId))
+      .then(function (r) {
+        renderDetail(r);
+        renderTable(_rows.map(function (x) { return x; }));  // re-render to update selection
+      })
+      .catch(function (e) { showStatus('Error: ' + e.message); });
+  }
+
+  function closeDetail() {
+    _selectedId = null;
+    document.getElementById('detail-panel').classList.remove('visible');
+    renderTable(_rows);
+  }
+
+  function renderDetail(r) {
+    var panel = document.getElementById('detail-panel');
+    var title = document.getElementById('detail-title');
+    var body  = document.getElementById('detail-body');
+
+    title.textContent = 'Remediation Detail — ' + r.finding_id;
+    panel.classList.add('visible');
+
+    // ── Lifecycle strip ──────────────────────────────────────────────────────
+    var lc = buildLifecycle(r);
+
+    // ── Finding section ──────────────────────────────────────────────────────
+    var findingHtml =
+      '<div class="detail-section">' +
+      '<h3>Finding</h3>' +
+      kv('ID', r.finding_id, true) +
+      kv('Rule', r.finding_rule, true) +
+      '<div class="kv-row"><span class="kv-key">Severity</span><span class="kv-val">' + badge(r.finding_severity, r.finding_severity) + '</span></div>' +
+      kv('File', r.finding_file + ':' + r.finding_line, true) +
+      kv('Description', r.finding_description) +
+      kv('Evidence (redacted)', r.finding_evidence, true) +
+      kv('Recommendation', r.finding_recommendation) +
+      '</div>';
+
+    // ── Governance section ───────────────────────────────────────────────────
+    var govHtml =
+      '<div class="detail-section">' +
+      '<h3>BOB Governance</h3>' +
+      '<div class="kv-row"><span class="kv-key">Decision</span><span class="kv-val">' + badge(r.governance_decision, r.governance_decision) + '</span></div>' +
+      kv('Reason', r.governance_reason) +
+      kv('Intent', r.governance_intent.type) +
+      kv('Risk', r.governance_risk.level + ' (score: ' + r.governance_risk.score + ')') +
+      kv('Policy', r.governance_policy.reason) +
+      '</div>';
+
+    // ── Approval section ─────────────────────────────────────────────────────
+    var approvalHtml = buildApprovalSection(r);
+
+    // ── Execution section ────────────────────────────────────────────────────
+    var execHtml =
+      '<div class="detail-section">' +
+      '<h3>Execution</h3>';
+    if (r.execution_status) {
+      execHtml += '<div class="kv-row"><span class="kv-key">Status</span><span class="kv-val">' + badge(r.execution_status, r.execution_status) + '</span></div>';
+      execHtml += kv('Message', r.execution_message);
+    } else {
+      execHtml += '<div style="color:var(--muted);font-size:12px;">Not yet executed.</div>';
+    }
+    execHtml += '</div>';
+
+    // ── Verification section ─────────────────────────────────────────────────
+    var verifyHtml =
+      '<div class="detail-section">' +
+      '<h3>Verification</h3>';
+    if (r.verification_status) {
+      verifyHtml += '<div class="kv-row"><span class="kv-key">Status</span><span class="kv-val">' + badge(r.verification_status, r.verification_status) + '</span></div>';
+      if (r.verification_details && r.verification_details.length) {
+        r.verification_details.forEach(function (d) {
+          verifyHtml += '<div class="kv-row"><span class="kv-key"></span><span class="kv-val">' + esc(d) + '</span></div>';
+        });
+      }
+    } else {
+      verifyHtml += '<div style="color:var(--muted);font-size:12px;">Not yet verified.</div>';
+    }
+    verifyHtml += '</div>';
+
+    body.innerHTML =
+      lc +
+      '<div class="grid-2">' + findingHtml + govHtml + '</div>' +
+      '<div class="grid-2">' + approvalHtml + execHtml + '</div>' +
+      verifyHtml +
+      '<div id="action-msg"></div>';
+  }
+
+  function buildLifecycle(r) {
+    function step(label, val, cls) {
+      var vcls = cls || '';
+      return '<div class="lc-step"><div class="lc-label">' + esc(label) + '</div>' +
+             '<div class="lc-value ' + vcls + '">' + esc(val || '—') + '</div></div>';
+    }
+    function arrow() { return '<div class="lc-arrow">→</div>'; }
+    return '<div class="lifecycle">' +
+      step('Finding', r.finding_id) + arrow() +
+      step('Proposal', r.proposal_strategy.replace('replace_', '').replace(/_/g, ' ')) + arrow() +
+      step('Governance', r.governance_decision, 'badge ' + r.governance_decision) + arrow() +
+      step('Approval', r.approval_state || 'N/A', 'badge ' + (r.approval_state || '')) + arrow() +
+      step('Execution', r.execution_status || 'pending') + arrow() +
+      step('Verification', r.verification_status || 'pending') +
+      '</div>';
+  }
+
+  function buildApprovalSection(r) {
+    var html = '<div class="detail-section"><h3>Human Approval</h3>';
+    var dec = r.governance_decision;
+
+    if (dec === 'BLOCK') {
+      html += '<div class="security-note">BLOCK — Human approval cannot override a governance BLOCK.' +
+              ' Execution is permanently denied for this remediation.</div>';
+    } else if (dec === 'ALLOW') {
+      html += '<div style="color:var(--allow);font-size:12px;font-weight:600;">ALLOW — No human approval required by governance.</div>';
+    } else if (dec === 'REVIEW') {
+      var state = r.approval_state;
+      html += '<div class="kv-row"><span class="kv-key">State</span><span class="kv-val">' + badge(state, state) + '</span></div>';
+
+      if (state === 'PENDING') {
+        html += '<div class="approval-actions">' +
+          '<button class="btn primary" onclick="doApprove(\'' + esc(r.approval_id) + '\')">Approve</button>' +
+          '<button class="btn danger" onclick="doReject(\'' + esc(r.approval_id) + '\')">Reject</button>' +
+          '</div>';
+      } else if (state === 'APPROVED') {
+        html += '<div style="color:var(--allow);font-size:12px;font-weight:600;margin-top:6px;">Approved. Ready to execute via POST /remediation (operation=execute).</div>';
+      } else if (state === 'REJECTED') {
+        html += '<div style="color:var(--block);font-size:12px;font-weight:600;margin-top:6px;">Rejected. Execution is blocked.</div>';
+      }
+    }
+
+    html += '</div>';
+    return html;
+  }
+
+  // ── Approval / Rejection actions ─────────────────────────────────────────────
+
+  function doApprove(approvalId) {
+    apiFetch('/remediation', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ operation: 'approve', workspace: '.', approval_id: approvalId })
+    }).then(function (resp) {
+      showStatus('Approved: ' + approvalId);
+      setActionMsg('success', resp.message);
+      refresh();
+    }).catch(function (e) {
+      showStatus('Approve failed: ' + e.message);
+      setActionMsg('error', 'Error: ' + e.message);
+    });
+  }
+
+  function doReject(approvalId) {
+    apiFetch('/remediation', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ operation: 'reject', workspace: '.', approval_id: approvalId })
+    }).then(function (resp) {
+      showStatus('Rejected: ' + approvalId);
+      setActionMsg('success', resp.message);
+      refresh();
+    }).catch(function (e) {
+      showStatus('Reject failed: ' + e.message);
+      setActionMsg('error', 'Error: ' + e.message);
+    });
+  }
+
+  function setActionMsg(cls, text) {
+    var el = document.getElementById('action-msg');
+    if (el) el.innerHTML = '<div class="msg ' + cls + '">' + esc(text) + '</div>';
+  }
+
+  // ── Init ─────────────────────────────────────────────────────────────────────
+
+  window.refresh = refresh;
+  window.selectRow = selectRow;
+  window.closeDetail = closeDetail;
+  window.doApprove = doApprove;
+  window.doReject = doReject;
+
+  loadDashboard();
+  loadRemediations();
+  // Auto-refresh every 15 seconds
+  setInterval(refresh, 15000);
+
+}());
+</script>
+
+</body>
+</html>
