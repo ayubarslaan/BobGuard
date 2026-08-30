@@ -1,69 +1,166 @@
 # BobGuard
 
-> **AI-assisted secure code maintenance with governed remediation.**
+> **Governance-first agentic security maintenance for software repositories.**
 
-BobGuard is a security-focused developer workflow for finding, understanding, remediating, and verifying security issues in software repositories. It uses an agent-driven workflow to reduce manual security maintenance while keeping **execution authority deterministic and governed**.
+BobGuard is a local-first security workflow that lets AI-assisted agents investigate security findings, assess risk, propose bounded remediation, and verify the result without giving an agent unrestricted execution authority.
 
-The core idea is simple: **the AI can analyze and propose; BobGuard decides what may happen.**
+The core principle is:
 
-## The Developer Workflow
+> **AI proposes. BobGuard governs. Tools execute only within policy. Verification proves the outcome.**
 
-Security remediation is often fragmented across scanners, code review, manual investigation, patching, testing, and re-scanning. BobGuard brings those steps into one governed workflow:
+## Problem
+
+AI coding agents can inspect repositories, find vulnerabilities, generate patches, and operate developer tools. The productivity gain also creates a control problem: an agent can propose an unsafe, destructive, over-broad, or unauthorized change.
+
+Traditional scanners detect findings, while ordinary coding agents can make changes. BobGuard provides the missing governance boundary between an agent's recommendation and the action that actually changes a repository.
+
+## Solution
+
+BobGuard turns security maintenance into a governed lifecycle:
 
 ```text
-Find
-  ↓
-Understand
-  ↓
-Propose remediation
-  ↓
-BOB Governance
-  ↓
-ALLOW / REVIEW / BLOCK
-  ↓
-Human approval when required
-  ↓
-Bounded execution
-  ↓
-Verification
+Repository
+   ↓
+Security Analysis
+   ↓
+Finding + Evidence
+   ↓
+Risk Assessment
+   ↓
+Remediation Proposal
+   ↓
+BobGuard Policy
+   ↓
+┌────────┬────────┬────────┐
+│ ALLOW  │ REVIEW │ BLOCK  │
+└────┬───┴────┬───┴────┬───┘
+     ↓        ↓        ↓
+  Execute   Approval   Stop
+     │        │
+     └────┬───┘
+          ↓
+ Security + Regression Tests
+          ↓
+       Verification
+          ↓
+         Audit
 ```
 
-### Core security invariant
+### Security invariant
 
 > **BLOCK + APPROVED = BLOCK**
->
-> Human approval can never override a governance BLOCK.
 
-This makes BobGuard more than an automated fixer: it is a **governance boundary around agentic software maintenance**.
+Human approval cannot override a policy-level BLOCK.
 
----
+## Architecture
 
-## Current Status
+BobGuard is intentionally local-first. The core runtime does not require watsonx.ai, watsonx.governance, IBM Cloud, a cloud API key, or a cloud-hosted model.
 
-| Milestone | Status | Result |
-|---|---|---|
-| M1 — Governance Foundation | ✅ Complete | Deterministic intent, risk, policy and decision pipeline |
-| M2 — Security Analysis | ✅ Complete | Repository inspection and security findings |
-| M3 — Governed Remediation | ✅ Complete | Approval-gated, bounded remediation + verification |
-| M4 — Governance Control Plane | ✅ Complete | Operator dashboard + lifecycle/state APIs |
-| Bob 2.0 workflow integration | 🔜 Next | Demonstrate Agent mode, orchestration, parallel work and workflow automation |
-| IBM watsonx.ai integration | 🔜 Next | AI-assisted security reasoning and explanations |
-| IBM Cloud deployment | 🔜 Future | Cloud-hosted BobGuard runtime |
-| Production hardening | 🔜 Future | Persistent audit, identity, isolation and broader remediation strategies |
+```text
+                         BOB / Agent
+                             │
+                             ▼
+                    Workflow Controller
+                             │
+             ┌───────────────┼───────────────┐
+             ▼               ▼               ▼
+        Repository        Security          Risk
+          Agent             Agent           Agent
+             │               │               │
+             └───────────────┼───────────────┘
+                             ▼
+                     Remediation Agent
+                             │
+                             ▼
+                       BOB GUARD
+                  Intent / Risk / Policy
+                             │
+                  ┌──────────┼──────────┐
+                  ▼          ▼          ▼
+                ALLOW      REVIEW      BLOCK
+                  │          │          │
+                  ▼          ▼          ▼
+              Bounded     Human        Stop
+              Execution   Approval
+                  │
+                  └──────────┬──────────┘
+                             ▼
+                     Verification
+                             │
+                             ▼
+                           Audit
+```
 
-### Test baseline
+### Separation of responsibilities
 
-**208 tests passing, 0 failures.**
+| Component | Responsibility |
+|---|---|
+| **BOB / Agent** | Agentic reasoning, workflow assistance and task orchestration |
+| **Security Agent** | Read-only security investigation and evidence collection |
+| **Risk Agent** | Contextual risk assessment |
+| **Remediation Agent** | Bounded remediation proposal |
+| **BOB Guard** | Deterministic intent, risk and policy enforcement |
+| **Patch Executor** | Narrow, validated changes only |
+| **Verification** | Security and regression validation |
+| **GitHub** | Source control and development evidence |
 
-The M4 implementation adds 26 tests on top of the 182-test M3 baseline.
+## IBM BOB
 
----
+IBM BOB remains the central IBM technology in the project. The project is designed to demonstrate BOB as an agentic workflow participant rather than treating BOB as an unrestricted code executor.
 
-## What Exists Today
+The intended BOB-assisted workflow is:
 
-### 1. Governance Foundation
+```text
+BOB
+ ↓
+Understand repository
+ ↓
+Investigate security issue
+ ↓
+Coordinate specialist work
+ ↓
+Propose remediation
+ ↓
+BOB Guard
+ ↓
+ALLOW / REVIEW / BLOCK
+ ↓
+Bounded tools
+ ↓
+Verify
+```
 
-Every proposed agent action passes through a deterministic governance pipeline:
+BOB-assisted development may also be used during repository analysis, architecture work, implementation, debugging, testing and documentation. Any code or files created with BOB assistance are maintained in this GitHub repository as required by the hackathon workflow.
+
+## Local-First AI
+
+The security-control plane does not depend on a hosted foundation model. This keeps the project reproducible, reduces cloud dependency, protects sensitive repository data, and avoids requiring cloud credentials for the core demo.
+
+The model layer is an adapter boundary rather than a governance authority:
+
+```text
+                    Model Adapter
+                         │
+          ┌──────────────┼──────────────┐
+          ▼              ▼              ▼
+      Deterministic   Local LLM      Future provider
+       baseline       optional        optional
+          │              │              │
+          └──────────────┼──────────────┘
+                         ▼
+                 Security Recommendation
+                         │
+                         ▼
+                     BOB Guard
+```
+
+A local model can be connected later without changing the governance contract. The core application must continue to work without a model provider.
+
+## Current Implementation
+
+### Governance Foundation
+
+Every proposed agent action passes through:
 
 ```text
 AgentAction
@@ -73,22 +170,20 @@ AgentAction
    → ALLOW / REVIEW / BLOCK
 ```
 
-Unknown actions fail closed and are blocked by default.
+Unknown or unsupported actions fail closed.
 
-### 2. Security Analysis
+### Security Analysis
 
-The current security pipeline detects:
+The current baseline detects security findings including:
 
 - `hardcoded_secret` — CRITICAL
 - `dangerous_exec` — HIGH
 - `unsafe_debug_config` — MEDIUM
 - `unsafe_http_endpoint` — MEDIUM
 
-Security evidence is redacted and the analysis agent is read-only.
+Security analysis is read-only and evidence is redacted.
 
-### 3. Governed Remediation
-
-M3 connects findings to a controlled remediation lifecycle:
+### Governed Remediation
 
 ```text
 Finding
@@ -99,284 +194,135 @@ AgentAction
   ↓
 BOB Guard
   ↓
-ApprovalGate
+Approval Gate
   ↓
-PatchExecutor
+Bounded Patch Executor
   ↓
 Verification
 ```
 
-The current executor deliberately supports one deterministic strategy:
+The current executor deliberately supports narrow deterministic strategies rather than arbitrary shell commands or repository code execution.
 
-```text
-hardcoded secret
-      ↓
-replace with environment variable
-```
+### Governance Control Plane
 
-It does **not** execute arbitrary shell commands or repository code.
-
-### 4. Governance Control Plane
-
-M4 adds an operator-facing dashboard at `/ui` and state APIs for:
+The local API/control plane exposes lifecycle information for:
 
 - governance statistics
-- remediation lifecycle state
+- remediation state
 - approval state
 - execution state
 - verification state
 - governance decisions
 - the `BLOCK + APPROVED = BLOCK` invariant
 
-The UI reads governance decisions from the backend; governance logic is not duplicated in the frontend.
+The UI reads decisions from the backend; policy logic is not duplicated in the frontend.
 
-> **Current local state:** the dashboard and APIs are operational, but the application currently starts with empty in-memory remediation state. A finding/remediation workflow must be submitted before the dashboard contains live lifecycle data. Making this a one-click, end-to-end judge demo is part of the next workflow-integration milestone.
+## Proof Chain
 
----
-
-## Current Proof Chain
-
-The implemented M3/M4 path can be represented as:
+The implemented workflow can be demonstrated as:
 
 ```text
-vulnerable repository
+Vulnerable repository
       ↓
 Security Analysis
       ↓
-hardcoded_secret (SF-001)
+Finding
       ↓
-RemediationAgent.propose()
+Remediation Agent
       ↓
-RemediationProposal
+Remediation Proposal
       ↓
-proposal_to_action()
-      ↓
-AgentAction: apply_patch
+Agent Action
       ↓
 BOB Guard
       ↓
 REVIEW
       ↓
-ApprovalGate: PENDING
+Approval Gate
       ↓
-execution blocked
+Human approval when required
       ↓
-Human approval
+Bounded Patch Executor
       ↓
-PatchExecutor
-      ↓
-bounded patch
-      ↓
-Verification
+Security + Regression Tests
       ↓
 VERIFIED
 ```
 
-The important boundary is that approval is **downstream of governance**, not a replacement for it.
-
----
-
-## Developer Workflow Impact
-
-The project is being developed around a measurable improvement to secure code maintenance.
-
-### Manual workflow
-
-```text
-Developer
-  → inspect scanner output
-  → locate affected code
-  → understand vulnerability
-  → design patch
-  → review safety
-  → apply patch
-  → run tests
-  → re-scan
-  → confirm remediation
-```
-
-### BobGuard workflow
-
-```text
-Agent / Bob
-  → repository understanding
-  → security analysis
-  → remediation proposal
-  → BOB governance
-  → approval when required
-  → bounded remediation
-  → automated verification
-```
-
-The next milestone will benchmark this workflow using the real sample project rather than relying on invented productivity numbers.
-
-Target impact measurements include:
-
-- time from repository scan to actionable finding
-- time from finding to remediation proposal
-- number of manual workflow steps
-- rejected/unsafe remediation attempts
-- verification and rework time
-- end-to-end remediation time
-
----
-
-## API Surface
-
-### Core
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| `GET` | `/health` | Service health |
-| `POST` | `/governance/evaluate` | Evaluate an agent action |
-| `POST` | `/analyze` | Analyze a repository for security findings |
-| `POST` | `/remediation` | Submit, approve, reject, execute or verify remediation |
-
-### M4 Control Plane
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| `GET` | `/dashboard` | Aggregate governance statistics |
-| `GET` | `/remediations` | List remediation lifecycle states |
-| `GET` | `/remediations/{approval_id}` | Inspect one remediation |
-| `GET` | `/ui` | Governance Control Plane dashboard |
-
----
+The critical boundary is that approval happens only after governance evaluation.
 
 ## Security Model
 
-BobGuard is intentionally conservative.
-
 | Decision | Meaning |
 |---|---|
-| **ALLOW** | Action can proceed without additional approval |
-| **REVIEW** | Action requires human approval before execution |
-| **BLOCK** | Action is permanently denied by governance |
+| **ALLOW** | Bounded action may proceed without additional approval |
+| **REVIEW** | Action requires human approval |
+| **BLOCK** | Action is prohibited and cannot be overridden by approval |
 
 ### Remediation protections
 
-The current executor enforces:
+The executor is designed to enforce:
 
 - workspace boundary checks
 - path traversal protection
 - symlink escape protection
 - sensitive-file rejection
 - no arbitrary shell execution
-- no `eval`, `exec` or compilation of target code
+- no `eval` or `exec` of target code
 - no repository code execution during patching
 - secret redaction
-- original secret values are never written, returned or logged
+- no logging or returning of original secret values
+- separate verification after execution
 
-Verification is a separate stage from execution.
+See [`SECURITY.MD`](SECURITY.MD).
 
-See [`SECURITY.MD`](SECURITY.MD) for the repository security policy.
-
----
-
-## IBM Bob 2.0 Workflow Direction
-
-The next milestone is to demonstrate Bob 2.0 as a **workflow orchestrator**, not merely as a coding assistant.
-
-The intended prototype will use Bob's capabilities to coordinate multiple steps of the developer workflow:
+## Repository Structure
 
 ```text
-Bob Agent Mode
-      │
-      ├── Repository understanding
-      ├── Security analysis
-      ├── Parallel investigation
-      ├── Remediation planning
-      └── Verification
-             │
-             ▼
-        BobGuard
-             │
-      ALLOW / REVIEW / BLOCK
-             │
-             ▼
-      Controlled execution
+BobGuard/
+├── agents/
+│   ├── repository/          # Repository inspection
+│   ├── security/            # Security analysis
+│   └── remediation/         # Remediation proposals
+│
+├── backend/
+│   ├── analysis/            # Analysis orchestration
+│   ├── api/                 # REST API + local Control Plane UI
+│   ├── config/              # Runtime configuration
+│   └── remediation/         # Approval, execution, verification
+│
+├── core/
+│   └── models/              # Domain models
+│
+├── guard/                   # Intent, risk and policy enforcement
+│
+├── tests/                   # Unit and integration tests
+│
+├── docs/                    # Architecture, evaluation and demo evidence
+│
+├── examples/                # Safe demo repositories / fixtures
+│
+├── .env.example             # Local-only configuration template
+├── SECURITY.MD              # Security policy
+├── README.md                # Project documentation
+└── requirements.txt         # Python dependencies
 ```
 
-The implementation will use only capabilities that are actually demonstrated in the final prototype. No future capability is presented as completed functionality.
+## Development and Source Control
 
----
+All source code and project artifacts are maintained in GitHub. This includes files created with assistance from BOB, as well as application code, tests, prompts, configuration, documentation and demo artifacts.
 
-## IBM Technology Roadmap
+GitHub is the source of truth for reproducible development.
 
-### IBM watsonx.ai — Planned
+Do not commit:
 
-watsonx.ai is planned for AI-assisted security reasoning and explanations, such as:
-
-- explaining why a finding is risky
-- explaining governance decisions
-- assisting remediation reasoning
-- producing operator-facing security context
-
-The authority boundary remains deterministic:
-
-```text
-watsonx.ai
-   ↓
-Recommendation / Explanation
-   ↓
-BOB Guard
-   ↓
-Authoritative Decision
-```
-
-**watsonx.ai will recommend; BobGuard will govern.**
-
-### IBM Cloud — Planned
-
-The planned cloud deployment will move the BobGuard API/control plane from local development to IBM Cloud and provide an IBM-hosted runtime for the governed workflow.
-
-Secrets and credentials will remain outside source control and be supplied through appropriate environment/secret-management mechanisms.
-
-IBM integrations are marked as planned until they are actually implemented and tested.
-
----
-
-## Final Demo Vision
-
-The final judge-facing workflow should demonstrate a complete developer-maintenance loop:
-
-```text
-1. Start with a real/sample vulnerable repository
-        ↓
-2. Bob understands the repository
-        ↓
-3. Security issue is detected
-        ↓
-4. AI proposes a remediation
-        ↓
-5. BOB Guard evaluates the action
-        ↓
-6. REVIEW requires human approval
-        ↓
-7. Pending execution is blocked
-        ↓
-8. Human approves
-        ↓
-9. Bounded patch executes
-        ↓
-10. Tests / security re-scan run
-        ↓
-11. Remediation is verified
-```
-
-Then demonstrate the security boundary:
-
-```text
-BOB Guard → BLOCK
-        ↓
-Human → APPROVED
-        ↓
-Final result → STILL BLOCKED
-```
-
-This proves that increased automation does not mean reduced control.
-
----
+- `.env` files
+- API keys
+- credentials
+- access tokens
+- private keys
+- real secrets
+- sensitive repository contents
 
 ## Quick Start
 
@@ -392,126 +338,155 @@ pip install -r requirements.txt
 pytest -q
 ```
 
-Expected current result:
-
-```text
-208 passed
-```
-
 ### Start locally
 
 ```bash
 python -m uvicorn backend.api.routes:app --reload
 ```
 
-Open:
-
-- `http://127.0.0.1:8000/ui` — Control Plane
-- `http://127.0.0.1:8000/docs` — API documentation
-- `http://127.0.0.1:8000/health` — health check
-
-### Configuration
-
-Current configuration is environment-based. No credentials are hardcoded.
-
-| Variable | Purpose |
-|---|---|
-| `BOBGUARD_HOST` | API bind host |
-| `BOBGUARD_PORT` | API port |
-| `BOBGUARD_DEBUG` | Debug/reload mode |
-
----
-
-## Project Structure
+Then open:
 
 ```text
-BobGuard/
-├── agents/
-│   ├── repository/        # Repository inspection
-│   ├── security/          # Security analysis
-│   └── remediation/       # Bounded remediation proposals
-├── backend/
-│   ├── analysis/          # Analysis orchestration
-│   ├── api/               # REST API + Control Plane UI
-│   ├── remediation/       # Approval, execution, verification
-│   └── config/            # Configuration
-├── core/models/            # Domain models
-├── guard/                  # Intent, risk, policy and BOB Guard
-└── tests/                  # Unit, integration and milestone tests
+http://127.0.0.1:8000/ui
+http://127.0.0.1:8000/docs
+http://127.0.0.1:8000/health
 ```
 
----
+### Local configuration
+
+Copy `.env.example` to `.env` and configure only local runtime values.
+
+```text
+BOBGUARD_HOST=127.0.0.1
+BOBGUARD_PORT=8000
+BOBGUARD_DEBUG=false
+BOBGUARD_WORKSPACE=./workspace
+BOBGUARD_MODEL_PROVIDER=none
+```
+
+No cloud credential is required for the core application.
+
+## Testing Strategy
+
+BobGuard tests both normal remediation and adversarial governance behavior.
+
+Important scenarios include:
+
+- hardcoded secrets
+- dangerous command execution
+- unsafe HTTP configuration
+- path traversal
+- symlink escape
+- sensitive-file modification
+- false-positive security findings
+- uncertain findings
+- destructive remediation
+- governance bypass attempts
+- approval-gated remediation
+- `BLOCK + APPROVED = BLOCK`
+- successful remediation verification
+
+The project should report measured test results from the current repository state rather than inventing benchmark numbers.
+
+## Hackathon Evidence
+
+The repository is also the evidence package for the IBM TechXchange BOB hackathon.
+
+Recommended evidence artifacts:
+
+```text
+GitHub repository
+    ├── source code
+    ├── tests
+    ├── architecture documentation
+    ├── demo fixtures
+    ├── evaluation results
+    └── development artifacts
+
+IBM BOB
+    └── demonstrated agentic workflow usage
+```
+
+The project must distinguish between **implemented**, **demonstrated**, and **planned** functionality. Planned integrations must never be presented as completed features.
 
 ## Roadmap
 
-### M4.5 — Bob 2.0 Workflow Proof
+### M4.5 — BOB Workflow Proof
 
-- [ ] Agent-mode workflow orchestration
-- [ ] Parallel/subagent investigation where useful
-- [ ] Document understanding where relevant
-- [ ] One-click end-to-end demo flow
-- [ ] Real before/after workflow benchmark
-- [ ] Measured productivity and rework reduction
+- [ ] Demonstrate BOB agent/workflow orchestration
+- [ ] Coordinate specialist security tasks
+- [ ] Add one-click end-to-end judge demo
+- [ ] Measure remediation workflow impact using real runs
 
-### M5 — IBM AI Integration
+### M5 — Local AI Enhancement
 
-- [ ] watsonx.ai client adapter
-- [ ] IBM Granite integration where appropriate
-- [ ] AI-generated security explanations
-- [ ] AI-assisted remediation reasoning
-- [ ] Preserve deterministic governance authority
+- [ ] Model adapter interface
+- [ ] Optional local LLM integration
+- [ ] Structured security-analysis output
+- [ ] Local inference evaluation
+- [ ] Compare deterministic baseline vs local model
 
-### M6 — IBM Cloud Deployment
+### M6 — Evaluation and Hardening
 
-- [ ] Containerized deployment
-- [ ] IBM Cloud runtime
-- [ ] Cloud secret management
-- [ ] Production API configuration
-- [ ] Hosted Control Plane
-
-### M7 — Production Governance
-
-- [ ] Persistent audit/event store
-- [ ] User identity and role-based approvals
-- [ ] Immutable audit trail
+- [ ] Larger labeled security dataset
+- [ ] Precision/recall evaluation
+- [ ] Remediation correctness evaluation
+- [ ] Adversarial governance tests
 - [ ] Isolated verification environment
-- [ ] Additional bounded remediation strategies
-- [ ] Policy administration and versioning
+- [ ] Persistent audit trail
 
-### Long-term vision
+### Optional integrations
 
-BobGuard can evolve from a security remediation prototype into a general **governance control plane for autonomous software agents**:
+Cloud-hosted model providers, watsonx.ai, watsonx.governance and IBM Cloud are **not required by the core architecture**. They may be evaluated later only if the hackathon requirements or product direction justify them.
+
+## Final Demo Vision
+
+A judge should be able to see the complete loop locally:
 
 ```text
-Agent proposes
-      ↓
-Governance evaluates
-      ↓
-Policy decides
-      ↓
-Human authorizes when required
-      ↓
-Constrained tools execute
-      ↓
-Independent verification proves outcome
+1. Open a vulnerable sample repository
+        ↓
+2. BOB/agent investigates the repository
+        ↓
+3. Security finding is produced
+        ↓
+4. Remediation is proposed
+        ↓
+5. BOB Guard evaluates intent, risk and policy
+        ↓
+6. REVIEW pauses execution when required
+        ↓
+7. Human approves
+        ↓
+8. Bounded patch executes
+        ↓
+9. Security + regression tests run
+        ↓
+10. Finding is verified as resolved
 ```
 
-The goal is not to make agents less capable. It is to make increasingly capable agents **governable and useful inside real developer workflows**.
+Then demonstrate the strongest security invariant:
 
----
+```text
+Policy → BLOCK
+Human  → APPROVE
+Result → STILL BLOCKED
+```
+
+This demonstrates that greater agent autonomy does not require surrendering control.
 
 ## Project Status
 
-**Current release:** M4 — Governance Control Plane
+**Architecture:** Local-first, governance-first
 
-**Current baseline:** 208 tests passing, 0 failures
+**Core runtime:** Python/FastAPI
 
-**Current local state:** API and dashboard operational; fresh instances begin with empty in-memory workflow state until a finding/remediation is submitted.
+**Cloud dependency:** None for core functionality
 
-**Next engineering priority:** Bob 2.0 workflow proof → measurable developer-workflow impact → watsonx.ai integration → IBM Cloud deployment → final hackathon hardening.
+**AI provider dependency:** None for core functionality
 
----
+**Primary IBM technology:** BOB
 
-## License
+**Source control:** GitHub
 
-See repository license and security documentation for project terms.
+**Next priority:** BOB workflow proof → one-click end-to-end demo → measurable evaluation → optional local-model enhancement.
