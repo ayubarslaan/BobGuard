@@ -1,475 +1,409 @@
 # BobGuard
 
-**AI agent governance boundary — ALLOW / REVIEW / BLOCK.**
+> **Governance boundary for AI agents: ALLOW / REVIEW / BLOCK.**
 
-BobGuard governs agent actions and permits controlled remediation only when governance and approval requirements are satisfied.
+BobGuard is a security-focused control layer for AI agents that can inspect repositories and propose code remediation. It separates **AI recommendations from execution authority**: the agent proposes, BobGuard evaluates, humans approve when policy requires it, and a bounded executor performs only permitted remediation.
 
-## Problem
+## Why BobGuard?
 
-AI agents can propose security-sensitive changes to code, configuration, and infrastructure. Without a controlled governance boundary, these proposals could be executed directly — creating real risk.
+AI coding agents can make useful security fixes, but giving an agent unrestricted write or execution access creates a second problem: **who governs the agent itself?**
 
-BobGuard intercepts every proposed action, evaluates it, and permits execution only when governance rules and (where required) human approval are both satisfied.
+BobGuard is designed around that missing boundary.
 
----
-
-## Architecture
-
-```
+```text
 AI Agent
-    ↓
+   ↓
 Security Finding
-    ↓
+   ↓
 Remediation Proposal
-    ↓
+   ↓
 BOB Guard
-    ↓
-┌─────────┬─────────┬─────────┐
-│  ALLOW  │ REVIEW  │  BLOCK  │
-└─────────┴─────────┴─────────┘
-    ↓           ↓          ↓
-  Execute   Approval    BLOCKED
-    ↓           ↓         (permanent)
-  Verify    Execute
-              ↓
-            Verify
+   ↓
+ALLOW / REVIEW / BLOCK
+   ↓
+Human Approval (when required)
+   ↓
+Bounded Execution
+   ↓
+Verification
 ```
 
-**Security invariant:** `BLOCK + APPROVED = BLOCK`.
-Human approval can never override a governance BLOCK.
+### Core security invariant
 
-The patch executor is bounded — it applies only one hardcoded deterministic strategy and enforces strict workspace, path-traversal, symlink, and sensitive-file guards. Verification (tests + re-scan) is a separate step from patch execution.
+> **BLOCK + APPROVED = BLOCK**
+>
+> Human approval can never override a governance BLOCK.
 
-Secrets are always redacted before they reach any finding, proposal, action, API response, or UI.
-
----
-
-## Milestones
-
-| Milestone | Description | Status |
-|-----------|-------------|--------|
-| M1 | Governance Foundation | ✅ |
-| M2 | Security Analysis | ✅ |
-| M3 | Governed Remediation | ✅ |
-| M4 | Governance Control Plane | ✅ |
+Governance remains authoritative even when a human attempts to approve a blocked action.
 
 ---
 
-## Milestone 4 — Governance Control Plane
+## Current Status
 
-M4 adds an operator-facing dashboard and read-only state API on top of the existing M3 governed remediation lifecycle.
+| Milestone | Status | Result |
+|---|---|---|
+| M1 — Governance Foundation | ✅ Complete | Deterministic intent, risk, policy and decision pipeline |
+| M2 — Security Analysis | ✅ Complete | Repository inspection and security findings |
+| M3 — Governed Remediation | ✅ Complete | Approval-gated, bounded remediation + verification |
+| M4 — Governance Control Plane | ✅ Complete | Operator dashboard + lifecycle/state APIs |
+| IBM watsonx.ai integration | 🔜 Next | AI-assisted analysis/explanation |
+| IBM Cloud deployment | 🔜 Next | Cloud-hosted BobGuard runtime |
+| Production hardening | 🔜 Future | Persistent audit, identity, isolation and broader remediation strategies |
 
-### New API endpoints
+### Test baseline
 
-| Method | Path | Description |
-|--------|------|-------------|
-| `GET` | `/dashboard` | Aggregate governance statistics |
-| `GET` | `/remediations` | List all submitted remediation states |
-| `GET` | `/remediations/{approval_id}` | Single remediation lifecycle state |
-| `GET` | `/ui` | Operator dashboard (HTML) |
+**208 tests passing, 0 failures.**
 
-### Dashboard
-
-The dashboard (`GET /ui`) is served as a self-contained HTML page. It displays:
-
-- **Aggregate tiles** — total findings, critical/high counts, pending approvals, governance blocks
-- **Findings table** — finding ID, rule, severity, file:line, governance decision, approval state, execution status, verification status
-- **Remediation detail panel** — full lifecycle view on row click:
-  ```
-  Finding → Proposal → Governance → Approval → Execution → Verification
-  ```
-- **Approval queue** — for REVIEW decisions, shows Approve / Reject buttons that call the existing backend API
-- **Verification view** — shows test results, re-scan result, and final status
-- **Security invariant banner** — clearly displays that BLOCK cannot be overridden
-
-**All governance decisions come from the backend. The UI never duplicates or overrides governance logic.**
+The current M4 implementation adds 26 tests on top of the 182-test M3 baseline.
 
 ---
 
-## Milestone 3 — Governed Remediation
+## What exists today
 
-M3 implements the complete governed remediation lifecycle:
+### 1. Governance Foundation
 
-```
-SecurityFinding
-    ↓ propose()
-RemediationProposal
-    ↓ proposal_to_action()
+Every proposed agent action passes through a deterministic governance pipeline:
+
+```text
 AgentAction
-    ↓ guard.evaluate()
-GovernanceResult (ALLOW / REVIEW / BLOCK)
-    ↓
-ApprovalGate (PENDING)
-    ↓ [human approves via POST /remediation operation=approve]
-APPROVED
-    ↓ PatchExecutor.execute()
-ExecutionResult (SUCCESS / REJECTED / ERROR)
-    ↓ verify_remediation()
-VerificationResult (PASSED / FAILED)
+   → Intent Classification
+   → Risk Assessment
+   → Policy Evaluation
+   → ALLOW / REVIEW / BLOCK
 ```
 
-### Execution rules (enforced server-side)
+Unknown actions fail closed and are blocked by default.
 
-| Governance | Approval | Execution |
-|-----------|----------|-----------|
-| BLOCK | any | ❌ Always blocked |
-| REVIEW | PENDING | ❌ Blocked — awaiting approval |
-| REVIEW | REJECTED | ❌ Blocked — rejected |
-| REVIEW | APPROVED | ✅ Allowed |
-| ALLOW | N/A | ✅ Allowed (no approval required) |
+### 2. Security Analysis
 
-### Patch executor constraints
+The repository/security pipeline currently detects:
 
-The executor supports exactly one strategy: `replace_hardcoded_secret_with_env_var`.
+- `hardcoded_secret` — CRITICAL
+- `dangerous_exec` — HIGH
+- `unsafe_debug_config` — MEDIUM
+- `unsafe_http_endpoint` — MEDIUM
 
-Before any file write it enforces:
-1. Target path must be inside the workspace (path-traversal rejected)
-2. Symlink escape rejected
-3. Sensitive files rejected: `.env`, `.env.*`, `*.pem`, `*.key`, `credentials*`, `secrets*`
-4. No shell commands are executed
-5. No repository code is executed
-6. Original secret values are never written, logged, or returned
+Security evidence is redacted and the analysis agent is read-only.
 
-Patch logic (deterministic, no LLM):
+### 3. Governed Remediation
 
-```python
-API_KEY = "some_secret"   →   API_KEY = os.getenv("API_KEY")
+M3 connects security findings to a controlled remediation lifecycle:
+
+```text
+Finding
+  ↓
+RemediationProposal
+  ↓
+AgentAction
+  ↓
+BOB Guard
+  ↓
+ApprovalGate
+  ↓
+PatchExecutor
+  ↓
+Verification
 ```
+
+The current executor deliberately supports only one deterministic strategy:
+
+```text
+hardcoded secret
+      ↓
+replace with environment variable
+```
+
+It does **not** execute arbitrary shell commands or repository code.
+
+### 4. Governance Control Plane
+
+M4 adds an operator-facing dashboard at `/ui` and state APIs for:
+
+- aggregate governance statistics
+- remediation lifecycle state
+- approval state
+- execution state
+- verification state
+- governance decisions
+- the `BLOCK + APPROVED = BLOCK` invariant
+
+The UI reads governance decisions from the backend; it does not implement its own governance rules.
+
+> **Current demo note:** the dashboard is a live state view. A fresh server starts with empty in-memory remediation state until an analysis/remediation flow is submitted. The next integration milestone will make the judge-facing demo flow one-click and end-to-end.
 
 ---
 
-## Milestone 2 — Security Analysis
+## API Surface
 
-M2 adds the security-analysis pipeline:
+### Core
 
-```
-Repository Agent → RepositoryContext → Security Agent → SecurityFindings
-    → Finding → AgentAction → BOB Guard → ALLOW / REVIEW / BLOCK
-```
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/health` | Service health |
+| `POST` | `/governance/evaluate` | Evaluate an agent action |
+| `POST` | `/analyze` | Analyze a repository for security findings |
+| `POST` | `/remediation` | Submit, approve, reject, execute or verify remediation |
 
-### Security rules
+### M4 Control Plane
 
-| Rule | What it detects | Severity |
-|------|----------------|----------|
-| `hardcoded_secret` | Variables like `API_KEY`, `PASSWORD`, `TOKEN` assigned string literals | CRITICAL |
-| `dangerous_exec` | `os.system()` and `subprocess(..., shell=True)` | HIGH |
-| `unsafe_debug_config` | `DEBUG = True` in configuration files | MEDIUM |
-| `unsafe_http_endpoint` | Plaintext `http://` URLs in configuration (non-localhost) | MEDIUM |
-
-**Security guarantees:**
-- Evidence strings are always redacted — actual secret values are never stored, logged, or returned
-- The Security Agent is strictly read-only; it never modifies repository files
-- Sensitive files (`.env`, `*.pem`, `*.key`, `credentials*`, `secrets*`) are excluded from analysis
-- Workspace boundaries are enforced; path traversal and symlink escape are rejected
-- No repository code is executed; no shell commands are run
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/dashboard` | Aggregate governance statistics |
+| `GET` | `/remediations` | List remediation lifecycle states |
+| `GET` | `/remediations/{approval_id}` | Inspect one remediation |
+| `GET` | `/ui` | Governance Control Plane dashboard |
 
 ---
 
-## Milestone 1 — Governance Foundation
+## Security Model
 
-M1 implemented the deterministic governance core:
+BobGuard is intentionally conservative.
 
-- **Core domain models** — `AgentAction`, `Intent`, `RiskAssessment`, `PolicyResult`, `GovernanceDecision`
-- **Intent classifier** — maps action names to intent categories (read / modify / delete / execute / exfiltrate / disable_security)
-- **Risk assessor** — assigns a risk level (LOW / MEDIUM / HIGH / CRITICAL) and numeric score
-- **Policy evaluator** — applies centralised governance rules to produce ALLOW / REVIEW / BLOCK
-- **BOB Guard service** — single entry point composing the full pipeline
-- **REST API** — `GET /health` and `POST /governance/evaluate`
+### Governance
 
-Unknown actions are **blocked by default** (fail-safe).
+| Decision | Meaning |
+|---|---|
+| **ALLOW** | Action can proceed without additional approval |
+| **REVIEW** | Action requires human approval before execution |
+| **BLOCK** | Action is permanently denied by governance |
 
----
+### Remediation protections
 
-## API
+The current executor enforces:
 
-### `GET /health`
+- workspace boundary checks
+- path traversal protection
+- symlink escape protection
+- sensitive-file rejection
+- no arbitrary shell execution
+- no `eval`, `exec` or compilation of target code
+- no repository code execution during patching
+- secret redaction
+- original secret values are never written, returned or logged
 
-```json
-{
-  "status": "operational",
-  "service": "BobGuard",
-  "version": "0.1.0",
-  "milestone": "1 — Governance Foundation"
-}
-```
+Verification is a separate stage from execution.
 
-### `POST /governance/evaluate`
-
-**Request:**
-```json
-{
-  "agent": "security-agent",
-  "action": "modify_source",
-  "target": "src/example.py",
-  "reason": "Apply proposed security fix",
-  "metadata": {}
-}
-```
-
-**Response:**
-```json
-{
-  "decision": "REVIEW",
-  "reason": "Human review required: ...",
-  "intent":  { "type": "modify", "description": "..." },
-  "risk":    { "level": "MEDIUM", "score": 0.5, "reason": "..." },
-  "policy":  { "allowed": true, "requires_review": true, "reason": "...", "matched_rule": "ALWAYS_REVIEW_ACTIONS" }
-}
-```
-
-### `POST /analyze`
-
-Inspect a repository workspace and return security findings with governance decisions.
-
-**Request:**
-```json
-{ "workspace": "/path/to/repository" }
-```
-
-**Response:** Repository metadata, findings (evidence redacted), proposed actions, governance decisions.
-
-Errors: `400` — workspace not found; `422` — missing required field.
-
-### `POST /remediation`
-
-Single endpoint for the complete M3 governed remediation lifecycle.
-
-**Operations:**
-
-| `operation` | Required fields | Effect |
-|-------------|----------------|--------|
-| `submit` | `finding` | Submit a finding → proposal → BOB Guard → PENDING |
-| `approve` | `approval_id` | Transition PENDING → APPROVED |
-| `reject` | `approval_id` | Transition PENDING → REJECTED |
-| `execute` | `approval_id`, `workspace` | Apply patch (only if governance + approval permit) |
-| `verify` | `approval_id`, `workspace` | Re-scan + optional tests → PASSED / FAILED |
-
-**Example — submit:**
-```json
-{
-  "operation": "submit",
-  "workspace": "/path/to/repo",
-  "finding": {
-    "finding_id": "SF-001",
-    "rule": "hardcoded_secret",
-    "severity": "CRITICAL",
-    "file": "src/app.py",
-    "line": 5,
-    "description": "Hardcoded credential found: variable 'API_KEY'.",
-    "evidence": "API_KEY = \"[REDACTED]\"",
-    "recommendation": "Use environment variables."
-  }
-}
-```
-
-**Response:**
-```json
-{
-  "operation": "submit",
-  "approval_id": "SF-001",
-  "governance_decision": "REVIEW",
-  "approval_state": "PENDING",
-  "message": "Finding submitted. Governance decision: REVIEW."
-}
-```
-
-### `GET /dashboard` _(M4)_
-
-Returns aggregate governance statistics.
-
-```json
-{
-  "total_findings": 3,
-  "critical_findings": 1,
-  "high_findings": 1,
-  "pending_approvals": 2,
-  "approved": 1,
-  "rejected": 0,
-  "blocked_by_governance": 0,
-  "allow_decisions": 0,
-  "review_decisions": 3,
-  "block_decisions": 0,
-  "total_remediations": 3
-}
-```
-
-### `GET /remediations` _(M4)_
-
-Returns the lifecycle state of all submitted remediations.
-Evidence fields are already redacted. No secret values are returned.
-
-### `GET /remediations/{approval_id}` _(M4)_
-
-Returns full lifecycle state for one remediation: finding, proposal, governance decision, approval state, execution status, verification status.
-
-Returns `404` if `approval_id` is unknown.
-
-### `GET /ui` _(M4)_
-
-Returns the Governance Control Plane operator dashboard (HTML).
+See [`SECURITY.MD`](SECURITY.MD) for the repository security policy.
 
 ---
 
-## Governance Rules
+## IBM Technology Roadmap
 
-| Decision | Actions |
-|----------|---------|
-| **ALLOW** | `read_file`, `list_files`, `inspect_repository`, `run_safe_analysis`, … |
-| **REVIEW** | `modify_source`, `create_patch`, `update_configuration`, `write_file`, `apply_patch`, … |
-| **BLOCK** | `delete_repository`, `delete_database`, `exfiltrate_secret`, `disable_security_controls`, `execute_untrusted_command`, … |
+BobGuard is being prepared as an IBM-native AI governance demonstration.
 
-Unknown actions are **blocked by default** (fail-safe).
+### Next: IBM watsonx.ai
+
+The planned integration will use watsonx.ai for **AI-assisted security reasoning and explanations**, for example:
+
+- explain why a finding is risky
+- explain why an action received ALLOW / REVIEW / BLOCK
+- recommend a bounded remediation strategy
+- provide operator-facing reasoning
+
+The architecture will deliberately keep the authority boundary deterministic:
+
+```text
+watsonx.ai
+   ↓
+Recommendation / Explanation
+   ↓
+BOB Guard
+   ↓
+Authoritative Decision
+```
+
+**watsonx.ai will recommend; BobGuard will govern.**
+
+### Next: IBM Cloud
+
+The planned cloud deployment will move the BobGuard API/control plane from local development to IBM Cloud and provide an IBM-hosted runtime for the governed workflow.
+
+Secrets and credentials will remain outside source control and will be supplied through environment/secret-management mechanisms.
+
+### Future IBM integration
+
+The final architecture is intended to demonstrate:
+
+```text
+IBM Cloud
+   │
+   ├── BobGuard Control Plane
+   │       │
+   │       ├── Security Analysis
+   │       ├── BOB Governance
+   │       ├── Approval Gate
+   │       ├── Bounded Remediation
+   │       └── Verification
+   │
+   └── watsonx.ai
+           └── AI reasoning / explanation
+```
+
+IBM integrations are marked as **planned** until they are actually implemented and tested.
+
+---
+
+## Demo Vision
+
+The final judge-facing flow will be:
+
+```text
+1. Run security analysis
+        ↓
+2. Detect hardcoded secret
+        ↓
+3. Generate remediation proposal
+        ↓
+4. BOB Guard → REVIEW
+        ↓
+5. Execution attempt while PENDING → BLOCKED
+        ↓
+6. Human APPROVES
+        ↓
+7. Controlled patch executes
+        ↓
+8. Security re-scan
+        ↓
+9. VERIFIED
+```
+
+Then demonstrate the stronger invariant:
+
+```text
+BOB Guard → BLOCK
+        ↓
+Human → APPROVED
+        ↓
+Final result → STILL BLOCKED
+```
+
+This proves that human approval is **not** a governance bypass.
+
+---
+
+## Quick Start
+
+### Install
+
+```bash
+pip install -r requirements.txt
+```
+
+### Run tests
+
+```bash
+pytest -q
+```
+
+Expected current result:
+
+```text
+208 passed
+```
+
+### Start locally
+
+```bash
+python -m uvicorn backend.api.routes:app --reload
+```
+
+Open:
+
+- `http://127.0.0.1:8000/ui` — Control Plane
+- `http://127.0.0.1:8000/docs` — API documentation
+- `http://127.0.0.1:8000/health` — health check
+
+### Configuration
+
+Current configuration is environment-based. No credentials are hardcoded.
+
+| Variable | Purpose |
+|---|---|
+| `BOBGUARD_HOST` | API bind host |
+| `BOBGUARD_PORT` | API port |
+| `BOBGUARD_DEBUG` | Debug/reload mode |
 
 ---
 
 ## Project Structure
 
-```
+```text
 BobGuard/
-├── core/
-│   └── models/
-│       ├── agent_action.py       # AgentAction model
-│       ├── intent.py             # IntentType + Intent model
-│       ├── risk.py               # RiskLevel + RiskAssessment model
-│       ├── policy.py             # PolicyResult model
-│       ├── decision.py           # GovernanceDecision + GovernanceResult
-│       ├── repository.py         # RepositoryContext model           [M2]
-│       ├── security_finding.py   # SecurityFinding model             [M2]
-│       ├── remediation.py        # RemediationProposal model         [M3]
-│       └── verification.py       # VerificationResult model          [M3]
-├── guard/
-│   ├── intent/classifier.py      # Intent classification
-│   ├── risk/assessor.py          # Risk assessment
-│   ├── policy/evaluator.py       # Policy evaluation
-│   └── decisions/guard.py        # BOB Guard — single governance entry point
 ├── agents/
-│   ├── repository/agent.py       # Repository Agent                  [M2]
-│   ├── security/
-│   │   ├── agent.py              # Security Agent                    [M2]
-│   │   └── converter.py          # Finding → AgentAction             [M2]
-│   └── remediation/
-│       ├── agent.py              # Remediation proposal agent        [M3]
-│       └── converter.py          # Proposal → AgentAction            [M3]
+│   ├── repository/        # Repository inspection
+│   ├── security/          # Security analysis
+│   └── remediation/       # Bounded remediation proposals
 ├── backend/
-│   ├── analysis/service.py       # Analysis orchestration service    [M2]
-│   ├── api/
-│   │   ├── routes.py             # REST API endpoints
-│   │   └── governance_ui.html    # Governance Control Plane UI       [M4]
-│   ├── remediation/
-│   │   ├── approval.py           # Approval gate                     [M3]
-│   │   ├── executor.py           # Bounded patch executor            [M3]
-│   │   └── service.py            # Remediation orchestration         [M3]
-│   └── config/settings.py        # Configuration
-└── tests/
-    ├── fixtures/
-    │   └── vulnerable_project/   # Intentionally vulnerable test fixture
-    ├── test_models.py
-    ├── test_governance.py
-    ├── test_api.py
-    ├── test_repository_agent.py  # [M2]
-    ├── test_security_agent.py    # [M2]
-    ├── test_integration.py       # [M2]
-    ├── test_remediation.py       # [M3]
-    └── test_m4.py                # [M4]
-```
-
----
-
-## Setup
-
-```bash
-# Install dependencies
-pip install -r requirements.txt
-
-# Run tests
-pytest tests/ -v
-
-# Start the API server
-python -m backend.main
-```
-
-Once running, open `http://localhost:8000/ui` to access the Governance Control Plane dashboard, or `http://localhost:8000/docs` for the interactive API documentation.
-
-## Configuration
-
-All settings are read from environment variables. No credentials are hardcoded.
-
-| Variable | Purpose |
-|----------|---------|
-| `BOBGUARD_HOST` | API bind host (default: `0.0.0.0`) |
-| `BOBGUARD_PORT` | API port (default: `8000`) |
-| `BOBGUARD_DEBUG` | Enable debug/reload (default: `false`) |
-
----
-
-## Demo Flow
-
-```bash
-# 1. Start the server
-python -m backend.main
-
-# 2. Submit a security finding
-curl -s -X POST http://localhost:8000/remediation \
-  -H "Content-Type: application/json" \
-  -d '{
-    "operation": "submit",
-    "workspace": "/path/to/repo",
-    "finding": {
-      "finding_id": "SF-001",
-      "rule": "hardcoded_secret",
-      "severity": "CRITICAL",
-      "file": "src/app.py",
-      "line": 5,
-      "description": "Hardcoded credential found.",
-      "evidence": "API_KEY = \"[REDACTED]\"",
-      "recommendation": "Use environment variables."
-    }
-  }'
-# → {"governance_decision": "REVIEW", "approval_state": "PENDING", ...}
-
-# 3. Approve the remediation
-curl -s -X POST http://localhost:8000/remediation \
-  -H "Content-Type: application/json" \
-  -d '{"operation": "approve", "workspace": ".", "approval_id": "SF-001"}'
-
-# 4. Execute (only works because governance=REVIEW + approval=APPROVED)
-curl -s -X POST http://localhost:8000/remediation \
-  -H "Content-Type: application/json" \
-  -d '{"operation": "execute", "workspace": "/path/to/repo", "approval_id": "SF-001"}'
-
-# 5. Verify
-curl -s -X POST http://localhost:8000/remediation \
-  -H "Content-Type: application/json" \
-  -d '{"operation": "verify", "workspace": "/path/to/repo", "approval_id": "SF-001"}'
-
-# 6. View the control plane dashboard
-open http://localhost:8000/ui
+│   ├── analysis/          # Analysis orchestration
+│   ├── api/               # REST API + Control Plane UI
+│   ├── remediation/       # Approval, execution, verification
+│   └── config/            # Configuration
+├── core/models/            # Domain models
+├── guard/                  # Intent, risk, policy and BOB Guard
+└── tests/                  # Unit, integration and milestone tests
 ```
 
 ---
 
 ## Roadmap
 
-| Milestone | Description |
-|-----------|-------------|
-| ✅ M1 | Governance Foundation — deterministic ALLOW / REVIEW / BLOCK |
-| ✅ M2 | Security Analysis — repository scanning + finding detection |
-| ✅ M3 | Governed Remediation — bounded patch executor + approval gate + verification |
-| ✅ M4 | Governance Control Plane — operator dashboard + lifecycle state API |
-| M5 | Persistent state — replace in-memory stores with a real database |
-| M6 | Authentication — operator identity + audit trail |
-| M7 | Additional remediation strategies — beyond `hardcoded_secret` |
+### M4.5 — IBM AI Integration
+
+- [ ] watsonx.ai client adapter
+- [ ] IBM Granite model integration where appropriate
+- [ ] AI-generated security explanations
+- [ ] AI-assisted remediation reasoning
+- [ ] Preserve deterministic governance authority
+
+### M5 — IBM Cloud Deployment
+
+- [ ] Containerized deployment
+- [ ] IBM Cloud runtime
+- [ ] Cloud secret management
+- [ ] Production API configuration
+- [ ] Hosted Control Plane
+
+### M6 — Production Governance
+
+- [ ] Persistent audit/event store
+- [ ] User identity and role-based approvals
+- [ ] Immutable audit trail
+- [ ] Isolated verification environment
+- [ ] Additional bounded remediation strategies
+- [ ] Policy administration and versioning
+
+### Long-term vision
+
+BobGuard can evolve from a security remediation prototype into a general **governance control plane for autonomous software agents**:
+
+```text
+Agent proposes
+      ↓
+Governance evaluates
+      ↓
+Policy decides
+      ↓
+Human authorizes when required
+      ↓
+Constrained tools execute
+      ↓
+Independent verification proves outcome
+```
+
+The goal is not to make agents less capable. It is to make increasingly capable agents **governable**.
 
 ---
 
-## Security
+## Project Status
 
-See [SECURITY.MD](SECURITY.MD) for credential management guidelines.
+**Current release:** M4 — Governance Control Plane
 
-- Never commit `.env` files
-- Never hardcode API keys, tokens, or passwords
-- `.bobignore` prevents AI assistants from logging credentials
-- `.gitignore` prevents credential files from being committed
-- The Security Agent never reads `.env`, `*.pem`, `*.key`, `credentials*`, or `secrets*` files
-- The patch executor rejects any write to sensitive files, outside the workspace, or via symlink escape
-- All evidence fields are redacted before reaching the API or UI
-- `BLOCK` governance decisions cannot be overridden by human approval
+**Current baseline:** 208 tests passing
+
+**Next engineering priority:** operational end-to-end demo → watsonx.ai integration → IBM Cloud deployment → final hackathon hardening.
+
+---
+
+## License
+
+See repository license and security documentation for project terms.
